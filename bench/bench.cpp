@@ -1,7 +1,7 @@
 // Differential test + benchmark: Dijkstra vs CSA on random queries.
 // Usage: ./bench [data_dir] [queries]
 // Example: ./bench data/synthetic 1000
-#include "../src/csa.h"
+#include "../src/pareto.h"
 
 int arrivalOf(const vector<Leg>& p) { return p.empty() ? INT_MAX : p.back().arr; }
 
@@ -42,6 +42,24 @@ int main(int argc, char* argv[]) {
     cout << "Differential test: " << Q - mismatches << "/" << Q << " queries agree"
          << (mismatches ? "  <-- BUG!" : "  (OK)") << "   [" << noRoute << " had no route]\n\n";
 
+    // 1b) Pareto checks: fastest option == CSA answer, and options really are a trade-off
+    Pareto par; par.build(tt);
+    int pBad = 0, multi = 0;
+    for (auto& q : qs) {
+        auto opts = par.query(q[0], q[1], q[2], 10);
+        int best = arrivalOf(csa.earliestArrival(q[0], q[1], q[2]));
+        bool ok = opts.empty() ? best == INT_MAX : opts[0].arrival == best;
+        for (int i = 0; i + 1 < (int)opts.size(); i++)   // later options: slower but fewer changes
+            ok &= opts[i].arrival < opts[i + 1].arrival && opts[i].changes > opts[i + 1].changes;
+        for (auto& o : opts)                              // legs must chain in time and place
+            for (int i = 0; i + 1 < (int)o.legs.size(); i++)
+                ok &= o.legs[i].to == o.legs[i + 1].from && o.legs[i].arr <= o.legs[i + 1].dep;
+        if (opts.size() > 1) multi++;
+        if (!ok) pBad++;
+    }
+    cout << "Pareto test:       " << Q - pBad << "/" << Q << " queries consistent"
+         << (pBad ? "  <-- BUG!" : "  (OK)") << "   [" << multi << " had a real time-vs-changes trade-off]\n\n";
+
     // 2) Speed
     auto timeIt = [&](auto&& run) {
         long long work = 0;
@@ -53,10 +71,12 @@ int main(int argc, char* argv[]) {
     };
     auto [dMs, dWork] = timeIt([&](auto& q, long long* w) { dij.earliestArrival(q[0], q[1], q[2], w); });
     auto [cMs, cWork] = timeIt([&](auto& q, long long* w) { csa.earliestArrival(q[0], q[1], q[2], w); });
+    auto [pMs, pWork] = timeIt([&](auto& q, long long* w) { *w = par.query(q[0], q[1], q[2]).size(); });
 
     printf("| Algorithm | Avg query time | Avg work per query      |\n");
     printf("|-----------|----------------|-------------------------|\n");
     printf("| Dijkstra  | %10.4f ms  | %8lld stations popped |\n", dMs, dWork);
     printf("| CSA       | %10.4f ms  | %8lld connections     |\n", cMs, cWork);
+    printf("| Pareto    | %10.4f ms  | %8lld options (avg)   |\n", pMs, pWork);
     printf("\nSpeedup (Dijkstra / CSA): %.2fx\n", dMs / cMs);
 }
