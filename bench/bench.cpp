@@ -1,6 +1,6 @@
-// Differential test + benchmark: Dijkstra vs CSA on random queries.
-// Usage: ./bench [data_dir] [queries]
-// Example: ./bench data/synthetic 1000
+// Differential tests + benchmark: Dijkstra vs CSA vs Pareto on random queries.
+// Usage: ./bench_run [data_dir] [queries]
+// Example: ./bench_run data/synthetic 1000
 #include "../src/pareto.h"
 
 int arrivalOf(const vector<Leg>& p) { return p.empty() ? INT_MAX : p.back().arr; }
@@ -60,6 +60,31 @@ int main(int argc, char* argv[]) {
     cout << "Pareto test:       " << Q - pBad << "/" << Q << " queries consistent"
          << (pBad ? "  <-- BUG!" : "  (OK)") << "   [" << multi << " had a real time-vs-changes trade-off]\n\n";
 
+    // 1c) With a 2-minute change time: CSA vs Pareto-fastest must agree, every change
+    //     must leave >= 120 s, and arrivals can never be EARLIER than with no change time.
+    const int CH = 120;
+    CSA csa2; csa2.build(tt, CH);
+    Pareto par2; par2.build(tt, CH);
+    int cBad = 0, slower = 0;
+    for (auto& q : qs) {
+        auto legs = csa2.earliestArrival(q[0], q[1], q[2]);
+        auto opts = par2.query(q[0], q[1], q[2], 10);
+        int a = arrivalOf(legs), base = arrivalOf(csa.earliestArrival(q[0], q[1], q[2]));
+        bool ok = opts.empty() ? a == INT_MAX : opts[0].arrival == a;
+        ok &= a >= base;
+        if (a > base) slower++;
+        auto chk = [&](const vector<Leg>& L) {
+            for (int i = 0; i + 1 < (int)L.size(); i++)
+                if (L[i].trip != L[i + 1].trip)
+                    ok &= L[i].to == L[i + 1].from && L[i].arr + CH <= L[i + 1].dep;
+        };
+        chk(legs);
+        for (auto& o : opts) chk(o.legs);
+        if (!ok) cBad++;
+    }
+    cout << "Change-time test:  " << Q - cBad << "/" << Q << " queries consistent"
+         << (cBad ? "  <-- BUG!" : "  (OK)") << "   [" << slower << " got later because of the 2-min rule]\n\n";
+
     // 2) Speed
     auto timeIt = [&](auto&& run) {
         long long work = 0;
@@ -67,7 +92,7 @@ int main(int argc, char* argv[]) {
         for (auto& q : qs) { long long w = 0; run(q, &w); work += w; }
         auto t1 = chrono::high_resolution_clock::now();
         double ms = chrono::duration<double, milli>(t1 - t0).count();
-        return make_pair(ms / Q, work / Q);
+        return make_pair(ms / Q, (double)work / Q);
     };
     auto [dMs, dWork] = timeIt([&](auto& q, long long* w) { dij.earliestArrival(q[0], q[1], q[2], w); });
     auto [cMs, cWork] = timeIt([&](auto& q, long long* w) { csa.earliestArrival(q[0], q[1], q[2], w); });
@@ -75,8 +100,8 @@ int main(int argc, char* argv[]) {
 
     printf("| Algorithm | Avg query time | Avg work per query      |\n");
     printf("|-----------|----------------|-------------------------|\n");
-    printf("| Dijkstra  | %10.4f ms  | %8lld stations popped |\n", dMs, dWork);
-    printf("| CSA       | %10.4f ms  | %8lld connections     |\n", cMs, cWork);
-    printf("| Pareto    | %10.4f ms  | %8lld options (avg)   |\n", pMs, pWork);
+    printf("| Dijkstra  | %10.4f ms  | %8.0f stations popped |\n", dMs, dWork);
+    printf("| CSA       | %10.4f ms  | %8.0f connections     |\n", cMs, cWork);
+    printf("| Pareto    | %10.4f ms  | %8.2f options (avg)   |\n", pMs, pWork);
     printf("\nSpeedup (Dijkstra / CSA): %.2fx\n", dMs / cMs);
 }
