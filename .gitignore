@@ -66,3 +66,12 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Generated test data (recreate with tools/gen)
+data/synthetic/
+data/big/
+
+# Built programs
+trainhop
+gen
+bench_run
