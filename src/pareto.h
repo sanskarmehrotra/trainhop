@@ -13,7 +13,8 @@ struct ParetoOption {
 
 struct Pareto {
     const Timetable* tt = nullptr;
-    void build(const Timetable& t) { tt = &t; }
+    int change = 0;   // minimum seconds needed to change trains
+    void build(const Timetable& t, int changeSec = 0) { tt = &t; change = changeSec; }
 
     vector<ParetoOption> query(int src, int dst, int T, int maxTrains = 6) {
         const int INF = INT_MAX;
@@ -40,7 +41,8 @@ struct Pareto {
                 const Connection& c = C[i];
                 if (c.dep >= cur[dst]) break;
                 // KEY LINE: you may only BOARD a new train at a station reached with <= k-1 trains (prev).
-                if (enter[c.trip] == -1 && prev[c.from] <= c.dep) enter[c.trip] = i;
+                if (enter[c.trip] == -1 && prev[c.from] != INF &&
+                    prev[c.from] + (c.from == src ? 0 : change) <= c.dep) enter[c.trip] = i;
                 if (enter[c.trip] == -1) continue;
                 if (c.arr < cur[c.to]) {
                     cur[c.to] = c.arr;
