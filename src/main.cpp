@@ -1,12 +1,23 @@
 #include "pareto.h"
+#include "trie.h"
 
-// Find a station by id or name (case-insensitive)
-int findStop(const Timetable& tt, string q) {
-    auto low = [](string s) { for (auto& c : s) c = tolower(c); return s; };
-    q = low(q);
+// Find a station: exact id/name first, then autocomplete by prefix with a trie.
+// Returns -1 if not found, -2 if the prefix matches several stations (suggestions printed).
+int findStop(const Timetable& tt, const Trie& trie, const string& q, const string& role) {
+    string lq = Trie::low(q);
     for (int i = 0; i < (int)tt.stopId.size(); i++)
-        if (low(tt.stopId[i]) == q || low(tt.stopName[i]) == q) return i;
-    return -1;
+        if (Trie::low(tt.stopId[i]) == lq || Trie::low(tt.stopName[i]) == lq) return i;
+
+    auto ids = trie.query(q);
+    if (ids.size() == 1) {
+        cout << "(" << role << " \"" << q << "\" -> " << tt.stopName[ids[0]] << ")\n";
+        return ids[0];
+    }
+    if (ids.empty()) { cout << "No station starts with \"" << q << "\".\n"; return -1; }
+    cout << "\"" << q << "\" matches " << ids.size() << " stations. Did you mean:\n";
+    for (int i = 0; i < (int)ids.size() && i < 10; i++) cout << "  " << tt.stopName[ids[i]] << "\n";
+    if (ids.size() > 10) cout << "  ...\n";
+    return -2;
 }
 
 void printJourney(const Timetable& tt, const vector<Leg>& legs, int T) {
@@ -25,6 +36,7 @@ void printJourney(const Timetable& tt, const vector<Leg>& legs, int T) {
 
 int main(int argc, char* argv[]) {
     string dir = "data/mock", from, to, at = "08:00", algo = "csa";
+    int change = 120;   // seconds needed to change trains
     for (int i = 1; i + 1 < argc; i += 2) {
         string k = argv[i], v = argv[i + 1];
         if (k == "--from") from = v;
@@ -32,9 +44,10 @@ int main(int argc, char* argv[]) {
         else if (k == "--at") at = v;
         else if (k == "--data") dir = v;
         else if (k == "--algo") algo = v;
+        else if (k == "--change") change = stoi(v);
     }
     if (from.empty() || to.empty()) {
-        cout << "Usage: ./trainhop --from A --to D --at 08:00 [--data data/mock] [--algo csa|dijkstra|pareto]\n";
+        cout << "Usage: ./trainhop --from A --to D --at 08:00 [--data data/mock] [--algo csa|dijkstra|pareto] [--change 120]\n";
         return 0;
     }
 
@@ -42,14 +55,17 @@ int main(int argc, char* argv[]) {
     try { tt.load(dir); }
     catch (exception& e) { cerr << "Error: " << e.what() << "\n"; return 1; }
 
-    int s = findStop(tt, from), d = findStop(tt, to);
-    if (s < 0 || d < 0) { cout << "Station not found.\n"; return 1; }
+    Trie trie;
+    for (int i = 0; i < (int)tt.stopName.size(); i++) trie.insert(tt.stopName[i], i);
+
+    int s = findStop(tt, trie, from, "from"), d = findStop(tt, trie, to, "to");
+    if (s < 0 || d < 0) return 1;
     if (s == d) { cout << "You are already there!\n"; return 0; }
 
     int T = Timetable::toSec(at);
 
     if (algo == "pareto") {
-        Pareto p; p.build(tt);
+        Pareto p; p.build(tt, change);
         auto opts = p.query(s, d, T);
         if (opts.empty()) { cout << "No route found after " << at << ".\n"; return 0; }
         for (int i = 0; i < (int)opts.size(); i++) {
@@ -63,8 +79,12 @@ int main(int argc, char* argv[]) {
     }
 
     vector<Leg> legs;
-    if (algo == "dijkstra") { TDGraph g; g.build(tt); legs = g.earliestArrival(s, d, T); }
-    else                    { CSA c;     c.build(tt); legs = c.earliestArrival(s, d, T); }
+    if (algo == "dijkstra") {
+        if (change) cout << "(note: dijkstra ignores change time; use --algo csa for realistic routes)\n";
+        TDGraph g; g.build(tt); legs = g.earliestArrival(s, d, T);
+    } else {
+        CSA c; c.build(tt, change); legs = c.earliestArrival(s, d, T);
+    }
 
     if (legs.empty()) cout << "No route found after " << at << ".\n";
     else printJourney(tt, legs, T);
