@@ -1,4 +1,4 @@
-#include "dijkstra.h"
+#include "csa.h"
 
 // Find a station by id or name (case-insensitive)
 int findStop(const Timetable& tt, string q) {
@@ -24,16 +24,17 @@ void printJourney(const Timetable& tt, const vector<Leg>& legs, int T) {
 }
 
 int main(int argc, char* argv[]) {
-    string dir = "data/mock", from, to, at = "08:00";
+    string dir = "data/mock", from, to, at = "08:00", algo = "csa";
     for (int i = 1; i + 1 < argc; i += 2) {
         string k = argv[i], v = argv[i + 1];
         if (k == "--from") from = v;
         else if (k == "--to") to = v;
         else if (k == "--at") at = v;
         else if (k == "--data") dir = v;
+        else if (k == "--algo") algo = v;
     }
     if (from.empty() || to.empty()) {
-        cout << "Usage: ./trainhop --from A --to D --at 08:00 [--data data/mock]\n";
+        cout << "Usage: ./trainhop --from A --to D --at 08:00 [--data data/mock] [--algo csa|dijkstra]\n";
         return 0;
     }
 
@@ -45,10 +46,10 @@ int main(int argc, char* argv[]) {
     if (s < 0 || d < 0) { cout << "Station not found.\n"; return 1; }
     if (s == d) { cout << "You are already there!\n"; return 0; }
 
-    TDGraph g;
-    g.build(tt);
     int T = Timetable::toSec(at);
-    auto legs = g.earliestArrival(s, d, T);
+    vector<Leg> legs;
+    if (algo == "dijkstra") { TDGraph g; g.build(tt); legs = g.earliestArrival(s, d, T); }
+    else                    { CSA c;     c.build(tt); legs = c.earliestArrival(s, d, T); }
 
     if (legs.empty()) cout << "No route found after " << at << ".\n";
     else printJourney(tt, legs, T);
