@@ -6,7 +6,8 @@
 // One left-to-right scan over that array answers an earliest-arrival query.
 struct CSA {
     const Timetable* tt = nullptr;
-    void build(const Timetable& t) { tt = &t; }
+    int change = 0;   // minimum seconds needed to change trains at a station
+    void build(const Timetable& t, int changeSec = 0) { tt = &t; change = changeSec; }
 
     vector<Leg> earliestArrival(int src, int dst, int T, long long* scanned = nullptr) {
         const int INF = INT_MAX;
@@ -29,7 +30,9 @@ struct CSA {
             cnt++;
 
             // Can we be on this train? Either already riding it, or standing at c.from in time.
-            if (enter[c.trip] == -1 && earliest[c.from] <= c.dep) enter[c.trip] = i;
+            // Changing trains needs `change` seconds, except at the start (you're already on the platform).
+            if (enter[c.trip] == -1 && earliest[c.from] != INF &&
+                earliest[c.from] + (c.from == src ? 0 : change) <= c.dep) enter[c.trip] = i;
             if (enter[c.trip] == -1) continue;
 
             if (c.arr < earliest[c.to]) {
